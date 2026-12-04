@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Now Playing">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Now Playing</title>
+<style>
+  :root {
+    --accent: 180, 180, 200;
+    --accent2: 60, 60, 80;
+    --text: 255, 255, 255;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: #000; color: rgb(var(--text)); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-font-smoothing: antialiased; }
+
+  /* ---------- Fond ---------- */
+  #bg { position: fixed; inset: 0; overflow: hidden; z-index: 0; }
+  .bg-layer { position: absolute; inset: -20%; background-size: cover; background-position: center;
+    filter: blur(80px) saturate(1.6) brightness(0.55); transform: scale(1.1);
+    opacity: 0; transition: opacity 1.6s ease; }
+  .bg-layer.on { opacity: 1; }
+  .blob { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(90px);
+    opacity: .55; mix-blend-mode: screen; transition: background 1.6s ease; }
+  .blob.a { background: rgb(var(--accent)); top: -25vmax; left: -15vmax; animation: driftA 26s ease-in-out infinite alternate; }
+  .blob.b { background: rgb(var(--accent2)); bottom: -30vmax; right: -20vmax; animation: driftB 32s ease-in-out infinite alternate; }
+  @keyframes driftA { to { transform: translate(18vmax, 12vmax) scale(1.15); } }
+  @keyframes driftB { to { transform: translate(-16vmax, -10vmax) scale(1.2); } }
+  #bg::after { content: ""; position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 30%, rgba(0,0,0,.55) 100%); }
+  #grain { position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: .07;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+  /* ---------- Barre du haut ---------- */
+  #top { position: fixed; z-index: 5; top: calc(env(safe-area-inset-top) + 22px); left: 36px; right: 36px;
+    display: flex; justify-content: space-between; align-items: center; font-size: 15px; font-weight: 500;
+    color: rgba(var(--text), .7); letter-spacing: .02em; transition: opacity .6s; }
+  #clock { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 17px; color: rgba(var(--text), .9); }
+  #device { display: flex; align-items: center; gap: 8px; }
+  #device svg { width: 16px; height: 16px; opacity: .8; }
+  .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
+  .eq i { width: 3px; background: rgb(30,215,96); border-radius: 1px; animation: eq 1s ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-delay: -.35s; } .eq i:nth-child(3) { animation-delay: -.7s; }
+  @keyframes eq { 0%,100% { height: 3px; } 50% { height: 12px; } }
+  .paused .eq i { animation-play-state: paused; }
+
+  /* ---------- Lecteur ---------- */
+  #player { position: relative; z-index: 2; height: 100%; display: flex; align-items: center; justify-content: center;
+    gap: 6vw; padding: calc(env(safe-area-inset-top) + 70px) 6vw calc(env(safe-area-inset-bottom) + 40px); }
+  #artWrap { position: relative; flex: 0 0 auto; width: min(44vw, 72vh); aspect-ratio: 1; }
+  .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 18px;
+    box-shadow: 0 40px 80px -20px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.06);
+    transition: opacity .9s ease, transform .9s cubic-bezier(.2,.8,.2,1); }
+  .art.hidden { opacity: 0; transform: scale(.96); }
+  #artWrap { transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+  .paused #artWrap { transform: scale(.92); }
+  #reflection { position: absolute; left: 6%; right: 6%; bottom: -10%; height: 14%; border-radius: 50%;
+    background: rgb(var(--accent)); filter: blur(40px); opacity: .45; z-index: -1; transition: background 1.6s; }
+
+  #meta { flex: 1 1 auto; min-width: 0; max-width: 560px; display: flex; flex-direction: column; }
+  #album { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .16em;
+    color: rgba(var(--text), .55); margin-bottom: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title { font-size: clamp(30px, 4.4vw, 56px); font-weight: 800; line-height: 1.05; letter-spacing: -.02em;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #artist { margin-top: 10px; font-size: clamp(18px, 2.2vw, 26px); font-weight: 500; color: rgba(var(--text), .72);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fade { transition: opacity .45s ease, transform .45s ease; }
+  .fade.out { opacity: 0; transform: translateY(8px); }
+
+  /* Progression */
+  #progress { margin-top: 40px; }
+  #bar { position: relative; height: 28px; display: flex; align-items: center; cursor: pointer; touch-action: none; }
+  #track { position: relative; width: 100%; height: 5px; border-radius: 5px; background: rgba(var(--text), .18); overflow: hidden;
+    transition: height .2s; }
+  #bar.drag #track { height: 9px; }
+  #fill { position: absolute; inset: 0 auto 0 0; width: 0%; background: rgba(var(--text), .92); border-radius: 5px; }
+  #times { display: flex; justify-content: space-between; margin-top: 4px; font-size: 13px; font-weight: 600;
+    color: rgba(var(--text), .5); font-variant-numeric: tabular-nums; }
+
+  /* Contrôles */
+  #controls { margin-top: 26px; display: flex; align-items: center; justify-content: space-between; max-width: 440px; }
+  .btn { appearance: none; border: 0; background: none; color: rgba(var(--text), .9); display: grid; place-items: center;
+    width: 56px; height: 56px; border-radius: 50%; cursor: pointer; transition: transform .15s, background .2s, color .2s, opacity .2s; }
+  .btn:active { transform: scale(.88); background: rgba(var(--text), .1); }
+  .btn svg { width: 30px; height: 30px; fill: currentColor; }
+  .btn.small svg { width: 22px; height: 22px; }
+  .btn.small { color: rgba(var(--text), .45); position: relative; }
+  .btn.small.on { color: rgb(30,215,96); }
+  .btn.small.on::after { content: ""; position: absolute; bottom: 7px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+  .btn.small .one { position: absolute; font-size: 9px; font-weight: 800; top: 14px; right: 13px; display: none; }
+  .btn.small.one-on .one { display: block; }
+  #play { width: 84px; height: 84px; background: rgba(var(--text), .95); color: #000; box-shadow: 0 12px 30px -8px rgba(0,0,0,.5); }
+  #play:active { background: rgba(var(--text), .8); }
+  #play svg { width: 36px; height: 36px; }
+  .btn[disabled] { opacity: .25; pointer-events: none; }
+
+  /* Portrait */
+  @media (orientation: portrait) {
+    #player { flex-direction: column; gap: 5vh; padding-top: calc(env(safe-area-inset-top) + 90px); }
+    #artWrap { width: min(74vw, 46vh); }
+    #meta { width: min(74vw, 560px); max-width: none; flex: 0 0 auto; }
+    #controls { max-width: none; }
+  }
+
+  /* ---------- Écrans état ---------- */
+  .screen { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 40px; background: radial-gradient(ellipse at top, #1d1f2a, #000 70%); }
+  .screen.show { display: flex; }
+  .screen h1 { font-size: 40px; font-weight: 800; letter-spacing: -.02em; margin-bottom: 12px; }
+  .screen p { color: rgba(255,255,255,.65); font-size: 17px; line-height: 1.5; max-width: 560px; }
+  .screen input { margin-top: 26px; width: min(460px, 90vw); padding: 16px 18px; border-radius: 14px; border: 1px solid rgba(255,255,255,.15);
+    background: rgba(255,255,255,.06); color: #fff; font-size: 17px; font-family: ui-monospace, Menlo, monospace; text-align: center; outline: none; }
+  .screen input:focus { border-color: rgb(30,215,96); }
+  .cta { margin-top: 22px; appearance: none; border: 0; padding: 16px 34px; border-radius: 999px; background: rgb(30,215,96);
+    color: #000; font-weight: 700; font-size: 17px; cursor: pointer; }
+  .cta:active { transform: scale(.96); }
+  .link { margin-top: 16px; background: none; border: 0; color: rgba(255,255,255,.5); font-size: 14px; text-decoration: underline; cursor: pointer; }
+  code.uri { display: inline-block; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,.08);
+    font-size: 14px; color: #fff; word-break: break-all; -webkit-user-select: all; user-select: all; }
+
+  #idle { z-index: 3; background: transparent; pointer-events: none; }
+  #idle .big { font-size: clamp(90px, 16vw, 200px); font-weight: 200; letter-spacing: -.04em; font-variant-numeric: tabular-nums; line-height: 1; }
+  #idle .date { margin-top: 14px; font-size: 22px; color: rgba(255,255,255,.6); text-transform: capitalize; }
+  #idle .hint { margin-top: 40px; font-size: 15px; color: rgba(255,255,255,.4); }
+  body.is-idle #player, body.is-idle #top { opacity: 0; pointer-events: none; }
+  #player { transition: opacity .8s; }
+
+  #toast { position: fixed; z-index: 20; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 24px); transform: translate(-50%, 30px);
+    background: rgba(20,20,24,.85); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); color: #fff; padding: 12px 20px;
+    border-radius: 14px; font-size: 15px; opacity: 0; transition: .35s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #settingsBtn { position: fixed; z-index: 6; right: 24px; bottom: calc(env(safe-area-inset-bottom) + 18px); width: 40px; height: 40px;
+    opacity: .25; }
+  #settingsBtn svg { width: 20px; height: 20px; }
+</style>
+</head>
+<body class="paused">
+  <div id="bg">
+    <div class="bg-layer" id="bgA"></div>
+    <div class="bg-layer" id="bgB"></div>
+    <div class="blob a"></div>
+    <div class="blob b"></div>
+  </div>
+  <div id="grain"></div>
+
+  <div id="top">
+    <div id="clock">--:--</div>
+    <div id="device"><span class="eq"><i></i><i></i><i></i></span><span id="deviceName"></span></div>
+  </div>
+
+  <main id="player">
+    <div id="artWrap">
+      <div id="reflection"></div>
+      <img class="art hidden" id="artA" alt="" crossorigin="anonymous">
+      <img class="art hidden" id="artB" alt="" crossorigin="anonymous">
+    </div>
+    <section id="meta">
+      <div id="album" class="fade"></div>
+      <div id="title" class="fade">—</div>
+      <div id="artist" class="fade"></div>
+      <div id="progress">
+        <div id="bar"><div id="track"><div id="fill"></div></div></div>
+        <div id="times"><span id="elapsed">0:00</span><span id="remaining">-0:00</span></div>
+      </div>
+      <div id="controls">
+        <button class="btn small" id="shuffle" aria-label="Aléatoire">
+          <svg viewBox="0 0 24 24"><path d="M17.3 4.3a1 1 0 0 1 1.4 0l2.5 2.5a1 1 0 0 1 0 1.4l-2.5 2.5a1 1 0 1 1-1.4-1.4l.8-.8h-1.3c-1.1 0-2.1.6-2.7 1.5l-4.4 6.6A5 5 0 0 1 5.6 19H3a1 1 0 1 1 0-2h2.6c1.1 0 2.1-.6 2.7-1.5l4.4-6.6A5 5 0 0 1 16.8 7h1.3l-.8-.8a1 1 0 0 1 0-1.4zM3 7h2.6c1.5 0 2.9.7 3.9 1.8a1 1 0 0 1-1.6 1.3A3 3 0 0 0 5.6 9H3a1 1 0 1 1 0-2zm11.2 7.8a1 1 0 0 1 1.4.1 3 3 0 0 0 1.2.9c.4.2.9.2 1.3.2h.3l-.8-.8a1 1 0 0 1 1.4-1.4l2.5 2.5a1 1 0 0 1 0 1.4l-2.5 2.5a1 1 0 1 1-1.4-1.4l.8-.8h-.3c-.7 0-1.4-.1-2.1-.4a5 5 0 0 1-2-1.5 1 1 0 0 1 .2-1.3z"/></svg>
+        </button>
+        <button class="btn" id="prev" aria-label="Précédent">
+          <svg viewBox="0 0 24 24"><path d="M6 5a1 1 0 0 1 1 1v4.3l10.4-6A1.1 1.1 0 0 1 19 5.2v13.6a1.1 1.1 0 0 1-1.6.9L7 13.7V18a1 1 0 1 1-2 0V6a1 1 0 0 1 1-1z"/></svg>
+        </button>
+        <button class="btn" id="play" aria-label="Lecture/Pause">
+          <svg id="icoPlay" viewBox="0 0 24 24"><path d="M8 4.9v14.2a1.2 1.2 0 0 0 1.8 1l11.2-7.1a1.2 1.2 0 0 0 0-2L9.8 3.9A1.2 1.2 0 0 0 8 4.9z"/></svg>
+          <svg id="icoPause" viewBox="0 0 24 24" style="display:none"><rect x="5.5" y="4" width="4.5" height="16" rx="1.4"/><rect x="14" y="4" width="4.5" height="16" rx="1.4"/></svg>
+        </button>
+        <button class="btn" id="next" aria-label="Suivant">
+          <svg viewBox="0 0 24 24"><path d="M18 5a1 1 0 0 0-1 1v4.3L6.6 4.3A1.1 1.1 0 0 0 5 5.2v13.6a1.1 1.1 0 0 0 1.6.9L17 13.7V18a1 1 0 1 0 2 0V6a1 1 0 0 0-1-1z"/></svg>
+        </button>
+        <button class="btn small" id="repeat" aria-label="Répéter">
+          <svg viewBox="0 0 24 24"><path d="M17.3 1.3a1 1 0 0 1 1.4 0l2.5 2.5a1 1 0 0 1 0 1.4l-2.5 2.5a1 1 0 1 1-1.4-1.4l.8-.8H7a3 3 0 0 0-3 3v1.5a1 1 0 1 1-2 0V9a5 5 0 0 1 5-5h11.1l-.8-.8a1 1 0 0 1 0-1.4zM21 11.5a1 1 0 0 1 1 1V15a5 5 0 0 1-5 5H5.9l.8.8a1 1 0 1 1-1.4 1.4l-2.5-2.5a1 1 0 0 1 0-1.4l2.5-2.5a1 1 0 1 1 1.4 1.4l-.8.8H17a3 3 0 0 0 3-3v-2.5a1 1 0 0 1 1-1z"/></svg>
+          <span class="one">1</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <button class="btn" id="settingsBtn" aria-label="Réglages">
+    <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+  </button>
+
+  <!-- Inactif : horloge -->
+  <div class="screen" id="idle">
+    <div class="big" id="idleClock">--:--</div>
+    <div class="date" id="idleDate"></div>
+    <div class="hint">Lance de la musique sur Spotify</div>
+  </div>
+
+  <!-- Configuration -->
+  <div class="screen" id="setup">
+    <h1>Now Playing</h1>
+    <p>Colle le <b>Client ID</b> de ton app Spotify (developer.spotify.com). Ajoute cette adresse dans <i>Redirect URIs</i>&nbsp;:</p>
+    <code class="uri" id="redirectShow"></code>
+    <input id="clientId" placeholder="Client ID" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="cta" id="connect">Se connecter à Spotify</button>
+    <button class="link" id="demoLink">Voir une démo</button>
+  </div>
+
+  <!-- Menu réglages -->
+  <div class="screen" id="menu">
+    <h1>Réglages</h1>
+    <p id="menuInfo"></p>
+    <button class="cta" id="menuClose">Fermer</button>
+    <button class="link" id="logout">Se déconnecter</button>
+    <button class="link" id="resetAll">Changer de Client ID</button>
+  </div>
+
+  <div id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const API = 'https://api.spotify.com/v1';
+  const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
+  const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
+  const LS = {
+    get: (k) => { try { return localStorage.getItem('np_' + k); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem('np_' + k, v); } catch {} },
+    del: (k) => { try { localStorage.removeItem('np_' + k); } catch {} },
+  };
+  const params = new URLSearchParams(location.search);
+  const DEMO = params.has('demo');
+
+  /* ---------------- Utilitaires ---------------- */
+  const fmt = (ms) => { ms = Math.max(0, ms | 0); const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  let toastT;
+  const toast = (msg) => { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3200); };
+  const show = (id, on) => $(id).classList.toggle('show', on);
+
+  /* ---------------- Horloge ---------------- */
+  function tickClock() {
+    const d = new Date();
+    const hm = d.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit', hour12: false }).replace(/\s/g, '').replace('h', ':');
+    $('clock').textContent = hm; $('idleClock').textContent = hm;
+    $('idleDate').textContent = d.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  tickClock(); setInterval(tickClock, 1000);
+
+  /* ---------------- Écran toujours allumé ---------------- */
+  let wakeLock = null;
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator && document.visibilityState === 'visible') { wakeLock = await navigator.wakeLock.request('screen'); } } catch {}
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); poll(true); } });
+  document.addEventListener('pointerdown', () => { if (!wakeLock || wakeLock.released) keepAwake(); }, { passive: true });
+
+  /* ---------------- Auth PKCE ---------------- */
+  const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function randStr(n = 64) { const a = new Uint8Array(n); crypto.getRandomValues(a); return b64url(a).slice(0, n); }
+
+  async function login() {
+    const cid = ($('clientId').value || '').trim();
+    if (!/^[a-f0-9]{32}$/i.test(cid)) { toast('Client ID invalide (32 caractères)'); return; }
+    LS.set('cid', cid);
+    const verifier = randStr(64);
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    const state = randStr(16);
+    LS.set('verifier', verifier); LS.set('state', state);
+    const q = new URLSearchParams({ client_id: cid, response_type: 'code', redirect_uri: REDIRECT, scope: SCOPES,
+      code_challenge_method: 'S256', code_challenge: challenge, state });
+    location.href = 'https://accounts.spotify.com/authorize?' + q;
+  }
+
+  async function tokenRequest(body) {
+    const r = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
+    if (!r.ok) throw new Error('token ' + r.status);
+    const j = await r.json();
+    LS.set('access', j.access_token);
+    LS.set('expires', String(Date.now() + (j.expires_in - 60) * 1000));
+    if (j.refresh_token) LS.set('refresh', j.refresh_token);
+    return j.access_token;
+  }
+
+  async function handleRedirect() {
+    const code = params.get('code'), err = params.get('error');
+    if (!code && !err) return;
+    history.replaceState(null, '', REDIRECT);
+    if (err) { toast('Connexion refusée : ' + err); return; }
+    if (params.get('state') !== LS.get('state')) { toast('Erreur de sécurité (state)'); return; }
+    try {
+      await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: LS.get('cid'), code_verifier: LS.get('verifier') });
+    } catch (e) { toast('Échec de connexion'); }
+    LS.del('verifier'); LS.del('state');
+  }
+
+  let refreshing = null;
+  async function getToken() {
+    const t = LS.get('access'), exp = +LS.get('expires') || 0;
+    if (t && Date.now() < exp) return t;
+    if (!LS.get('refresh')) return null;
+    if (!refreshing) refreshing = tokenRequest({ grant_type: 'refresh_token', refresh_token: LS.get('refresh'), client_id: LS.get('cid') })
+      .catch(() => null).finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  let backoffUntil = 0;
+  async function api(method, path, body) {
+    const t = await getToken();
+    if (!t) { logout(); return null; }
+    const r = await fetch(API + path, { method, headers: { Authorization: 'Bearer ' + t, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401) { LS.del('access'); LS.set('expires', '0'); return null; }
+    if (r.status === 429) { const ra = +r.headers.get('Retry-After') || 5; backoffUntil = Date.now() + ra * 1000; return null; }
+    if (r.status === 403 && method !== 'GET') { toast('Action impossible (Spotify Premium requis ?)'); return null; }
+    if (r.status === 404 && method !== 'GET') { toast('Aucun appareil actif — ouvre Spotify'); return null; }
+    if (r.status === 204 || r.status === 202) return {};
+    if (!r.ok) return null;
+    const txt = await r.text();
+    return txt ? JSON.parse(txt) : {};
+  }
+
+  function logout() { ['access', 'refresh', 'expires'].forEach(LS.del); state = null; render(); }
+
+  /* ---------------- État ---------------- */
+  let state = null;          // { id, title, artist, album, art, duration, progress, playing, shuffle, repeat, device, at }
+  let lastTrackId = null;
+  let seeking = false;
+
+  function fromApi(p) {
+    if (!p || !p.item) return null;
+    const it = p.item, isEp = it.type === 'episode';
+    const imgs = isEp ? (it.images || it.show?.images || []) : (it.album?.images || []);
+    return {
+      id: it.id || it.uri, title: it.name,
+      artist: isEp ? (it.show?.name || '') : (it.artists || []).map(a => a.name).join(', '),
+      album: isEp ? 'Balado' : (it.album?.name || ''),
+      art: imgs[0]?.url || '', duration: it.duration_ms || 0, progress: p.progress_ms || 0,
+      playing: !!p.is_playing, shuffle: !!p.shuffle_state, repeat: p.repeat_state || 'off',
+      device: p.device?.name || '', disallows: p.actions?.disallows || {}, at: performance.now(),
+    };
+  }
+
+  /* ---------------- Couleurs depuis la pochette ---------------- */
+  function extractColors(img) {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(img, 0, 0, 32, 32);
+      const d = ctx.getImageData(0, 0, 32, 32).data;
+      const buckets = {};
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b), sat = mx ? (mx - mn) / mx : 0, lum = mx / 255;
+        if (lum < .12 || lum > .97) continue;
+        const key = (r >> 5) + ',' + (g >> 5) + ',' + (b >> 5);
+        const w = 1 + sat * 3;
+        const k = buckets[key] || (buckets[key] = { r: 0, g: 0, b: 0, w: 0, sat: 0 });
+        k.r += r * w; k.g += g * w; k.b += b * w; k.w += w; k.sat += sat * w;
+      }
+      const list = Object.values(buckets).map(k => ({ r: k.r / k.w, g: k.g / k.w, b: k.b / k.w, w: k.w, sat: k.sat / k.w }))
+        .sort((a, b) => b.w * (0.4 + b.sat) - a.w * (0.4 + a.sat));
+      if (!list.length) return null;
+      const a = list[0];
+      const dist = (x, y) => Math.hypot(x.r - y.r, x.g - y.g, x.b - y.b);
+      const b = list.find(x => dist(x, a) > 90) || { r: a.r * .45, g: a.g * .45, b: a.b * .45 };
+      const boost = (c) => { const m = Math.max(c.r, c.g, c.b) || 1, f = Math.min(1.5, 220 / m); return [c.r * f, c.g * f, c.b * f].map(v => Math.round(Math.min(255, v))).join(','); };
+      return [boost(a), boost(b)];
+    } catch { return null; }
+  }
+
+  /* ---------------- Rendu ---------------- */
+  let artFlip = false, bgFlip = false;
+  function setArt(url) {
+    const cur = artFlip ? $('artB') : $('artA'), nxt = artFlip ? $('artA') : $('artB');
+    if (!url) { cur.classList.add('hidden'); nxt.classList.add('hidden'); return; }
+    nxt.onload = () => {
+      nxt.classList.remove('hidden'); cur.classList.add('hidden'); artFlip = !artFlip;
+      const cols = extractColors(nxt);
+      if (cols) { document.documentElement.style.setProperty('--accent', cols[0]); document.documentElement.style.setProperty('--accent2', cols[1]); }
+      const bcur = bgFlip ? $('bgB') : $('bgA'), bnxt = bgFlip ? $('bgA') : $('bgB');
+      bnxt.style.backgroundImage = 'url("' + url + '")'; bnxt.classList.add('on'); bcur.classList.remove('on'); bgFlip = !bgFlip;
+    };
+    nxt.onerror = () => { nxt.removeAttribute('crossorigin'); };
+    nxt.src = url;
+  }
+
+  function setText(el, txt) { if (el.textContent !== txt) el.textContent = txt; }
+
+  function render() {
+    const connected = DEMO || !!LS.get('refresh');
+    show('setup', !connected);
+    if (!connected) { $('redirectShow').textContent = REDIRECT; $('clientId').value = LS.get('cid') || ''; return; }
+
+    const idle = !state;
+    document.body.classList.toggle('is-idle', idle);
+    show('idle', idle);
+    if (idle) return;
+
+    document.body.classList.toggle('paused', !state.playing);
+    $('icoPlay').style.display = state.playing ? 'none' : '';
+    $('icoPause').style.display = state.playing ? '' : 'none';
+    $('shuffle').classList.toggle('on', state.shuffle);
+    $('repeat').classList.toggle('on', state.repeat !== 'off');
+    $('repeat').classList.toggle('one-on', state.repeat === 'track');
+    setText($('deviceName'), state.device);
+    $('prev').disabled = !!state.disallows.skipping_prev && false; // on laisse toujours « précédent » (redémarre la piste)
+    $('next').disabled = !!state.disallows.skipping_next;
+
+    if (state.id !== lastTrackId) {
+      const els = [$('album'), $('title'), $('artist')];
+      const first = lastTrackId === null;
+      lastTrackId = state.id;
+      const apply = () => { setText($('album'), state.album); setText($('title'), state.title); setText($('artist'), state.artist); els.forEach(e => e.classList.remove('out')); };
+      if (first) apply(); else { els.forEach(e => e.classList.add('out')); setTimeout(apply, 380); }
+      setArt(state.art);
+      document.title = state.title + ' — ' + state.artist;
+    }
+  }
+
+  function currentProgress() {
+    if (!state) return 0;
+    let p = state.progress + (state.playing ? performance.now() - state.at : 0);
+    return Math.min(p, state.duration);
+  }
+
+  function frame() {
+    if (state && !seeking) {
+      const p = currentProgress(), d = state.duration || 1;
+      $('fill').style.width = (p / d * 100).toFixed(3) + '%';
+      setText($('elapsed'), fmt(p)); setText($('remaining'), '-' + fmt(d - p));
+      if (!DEMO && state.playing && p >= d && performance.now() - lastPoll > 800) poll(true);
+      if (DEMO && state.playing && p >= d) demoNext();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------------- Interrogation ---------------- */
+  let lastPoll = 0, polling = false;
+  async function poll(force) {
+    if (DEMO || polling || !LS.get('refresh')) return;
+    if (Date.now() < backoffUntil) return;
+    if (!force && document.visibilityState !== 'visible') return;
+    polling = true; lastPoll = performance.now();
+    try {
+      const p = await api('GET', '/me/player?additional_types=episode');
+      if (p !== null) { state = fromApi(p); render(); }
+    } catch {} finally { polling = false; }
+  }
+  setInterval(() => poll(false), 3000);
+
+  /* ---------------- Actions ---------------- */
+  async function act(fn, optimistic) {
+    if (!state) return;
+    optimistic && optimistic(); render();
+    if (DEMO) return;
+    await fn();
+    setTimeout(() => poll(true), 400);
+    setTimeout(() => poll(true), 1500);
+  }
+
+  $('play').onclick = () => act(
+    // l'état optimiste est déjà inversé quand l'appel part : playing = true veut dire « on vient de relancer »
+    () => api('PUT', state.playing ? '/me/player/play' : '/me/player/pause'),
+    () => { state.progress = currentProgress(); state.at = performance.now(); state.playing = !state.playing; });
+  $('next').onclick = () => DEMO ? demoNext() : act(() => api('POST', '/me/player/next'));
+  $('prev').onclick = () => DEMO ? demoPrev() : act(() => api('POST', '/me/player/previous'));
+  $('shuffle').onclick = () => { const v = !state?.shuffle; act(() => api('PUT', '/me/player/shuffle?state=' + v), () => { state.shuffle = v; }); };
+  $('repeat').onclick = () => {
+    const order = ['off', 'context', 'track'], v = order[(order.indexOf(state?.repeat) + 1) % 3];
+    act(() => api('PUT', '/me/player/repeat?state=' + v), () => { state.repeat = v; });
+  };
+
+  // Barre de progression : toucher / glisser pour se déplacer
+  const bar = $('bar');
+  function seekRatio(e) { const r = $('track').getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); }
+  bar.addEventListener('pointerdown', (e) => {
+    if (!state) return; seeking = true; bar.classList.add('drag'); bar.setPointerCapture(e.pointerId);
+    const upd = (ev) => { const ratio = seekRatio(ev); $('fill').style.width = ratio * 100 + '%'; setText($('elapsed'), fmt(ratio * state.duration)); setText($('remaining'), '-' + fmt((1 - ratio) * state.duration)); };
+    upd(e);
+    const move = (ev) => upd(ev);
+    const up = (ev) => {
+      bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+      bar.classList.remove('drag'); seeking = false;
+      const ms = Math.round(seekRatio(ev) * state.duration);
+      act(() => api('PUT', '/me/player/seek?position_ms=' + ms), () => { state.progress = ms; state.at = performance.now(); });
+    };
+    bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+  });
+
+  // Réglages
+  $('settingsBtn').onclick = () => { $('menuInfo').textContent = DEMO ? 'Mode démo' : 'Connecté · Client ID ' + (LS.get('cid') || '').slice(0, 6) + '…'; show('menu', true); };
+  $('menuClose').onclick = () => show('menu', false);
+  $('logout').onclick = () => { show('menu', false); if (DEMO) { location.href = REDIRECT; return; } logout(); };
+  $('resetAll').onclick = () => { show('menu', false); LS.del('cid'); if (DEMO) { location.href = REDIRECT; return; } logout(); };
+  $('connect').onclick = login;
+  $('demoLink').onclick = () => { location.href = REDIRECT + '?demo'; };
+  $('clientId').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+
+  /* ---------------- Démo ---------------- */
+  function demoArt(c1, c2, c3, shape) {
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='640' height='640'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${c1}'/><stop offset='1' stop-color='${c2}'/></linearGradient></defs><rect width='640' height='640' fill='url(#g)'/>${shape.replace(/C3/g, c3)}</svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  }
+  const DEMO_TRACKS = [
+    { title: 'Lumières de Lac-Beauport', artist: 'Les Nuits Boréales', album: 'Hiver Analogique', duration: 214000,
+      art: demoArt('#ff6a3d', '#5b1a8c', '#ffd36e', "<circle cx='320' cy='300' r='150' fill='C3' opacity='.9'/><rect y='420' width='640' height='220' fill='#1a0b2e' opacity='.85'/>") },
+    { title: 'Neon Drift', artist: 'Kaori Sunset', album: 'Midnight Highway', duration: 188000,
+      art: demoArt('#0f2a5c', '#16c7b6', '#e9f7ff', "<path d='M0 460 L160 300 L300 420 L460 220 L640 420 L640 640 L0 640Z' fill='C3' opacity='.35'/><circle cx='470' cy='170' r='60' fill='C3'/>") },
+    { title: 'Velours', artist: 'Mona Delacroix', album: 'Chambre 12', duration: 241000,
+      art: demoArt('#3b0a14', '#d1495b', '#f6d7b0', "<g fill='none' stroke='C3' stroke-width='10' opacity='.8'><circle cx='320' cy='320' r='80'/><circle cx='320' cy='320' r='150'/><circle cx='320' cy='320' r='220'/></g>") },
+  ];
+  let demoIdx = 0;
+  function demoLoad(i, keepPlay = true) {
+    demoIdx = (i + DEMO_TRACKS.length) % DEMO_TRACKS.length;
+    const t = DEMO_TRACKS[demoIdx];
+    state = { id: 'demo' + demoIdx, ...t, progress: demoIdx === 0 && lastTrackId === null ? 72000 : 0, playing: keepPlay,
+      shuffle: state?.shuffle || false, repeat: state?.repeat || 'off', device: 'iPad de Bert', disallows: {}, at: performance.now() };
+    render();
+  }
+  function demoNext() { demoLoad(demoIdx + 1, state ? state.playing : true); }
+  function demoPrev() { if (currentProgress() > 3000) { state.progress = 0; state.at = performance.now(); return; } demoLoad(demoIdx - 1, state ? state.playing : true); }
+
+  /* ---------------- Démarrage ---------------- */
+  (async () => {
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    await handleRedirect();
+    keepAwake();
+    if (DEMO) demoLoad(0); else { render(); poll(true); }
+    requestAnimationFrame(frame);
+  })();
+})();
+</script>
+</body>
+</html>
