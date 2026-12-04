@@ -239,6 +239,8 @@
   };
   const params = new URLSearchParams(location.search);
   const DEMO = params.has('demo');
+  const DEFAULT_CID = '9fafc58663724cb9a9ae3721f512cdb8';
+  if (!LS.get('cid')) LS.set('cid', DEFAULT_CID);
 
   /* ---------------- Utilitaires ---------------- */
   const fmt = (ms) => { ms = Math.max(0, ms | 0); const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
